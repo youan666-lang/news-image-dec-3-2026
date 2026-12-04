@@ -1,15 +1,16 @@
-// News Front Page 3 December 2026 — the morning edition.
+// News Front Page 3 December 2026 — the full-day edition (resubmission).
 // The program copies the front page beside it to /output/entry.png.
 // The image sums up Thursday 3 December 2026's world news as reported by
-// the morning of 3 December (CST): Russian strikes kill 24 across Ukraine
-// with the German embassy in Kyiv damaged; Kim Jong Un ends his Beijing
-// visit, his first state visit to China in 15 years; India's Lok Sabha
-// passes the Delimitation Bill, 363 votes for 850 seats and a 33% women's
-// quota; a boat disaster off Mauritania kills at least 50 migrants; and a
-// news strip with Trump's $1.5 trillion defence budget, the Epstein files
-// bill, Nvidia on Capitol Hill, the yen past 160, and Israel demolishing
-// settler outposts. Headlines and subheads only, no dense body columns, so
-// every word stays legible at small size.
+// the end of 3 December (CST): Russian strikes kill 25 across Ukraine with
+// the German embassy in Kyiv damaged, and evening drones kill six more
+// around the capital; a tanker burns in the Strait of Hormuz after hitting
+// a mine; India's Parliament passes the Delimitation Bill, 850 seats and a
+// women's quota; Kim Jong Un ends his Beijing visit, his first state visit
+// to China in 15 years; Nepal declares 4,000 flood missing dead; a Houthi
+// strike kills Syria's navy chief in Saudi Arabia; a US-led force will send
+// 500 troops to Gaza within 60 days; and a news strip with November the
+// hottest on record at 2.05 degrees above preindustrial. Headlines and
+// subheads only, no dense body columns, so every word stays legible.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
@@ -20,9 +21,12 @@ import { join } from "node:path";
 copyFileSync(new URL("./entry.png", import.meta.url), join(process.env.MAKEFUN_OUTPUT_DIR ?? "/output", "entry.png"));
 
 // The judge sees exactly the bytes copied, so refuse an empty copy rather
-// than submitting a blank front page.
+// than submitting a blank front page — and refuse a partial copy, so the
+// submitted bytes are the front page that was verified, byte for byte.
+const sourceSize = fstatSync(openSync(new URL("./entry.png", import.meta.url), "r")).size;
 const copiedSize = fstatSync(openSync(join(process.env.MAKEFUN_OUTPUT_DIR ?? "/output", "entry.png"), "r")).size;
 if (copiedSize === 0) throw new Error("entry.png copied as 0 bytes");
+if (copiedSize !== sourceSize) throw new Error(`entry.png copied as ${copiedSize} bytes, source is ${sourceSize}`);
 
 // The gate's limits (reference/gate.json). The gate refuses a picture past them, not this program, which copies it
 // either way; it names on stderr each limit entry.png is past, so a local run shows it before you submit.
@@ -60,20 +64,23 @@ function pictureRefusals(file: URL, limits: { max_bytes: number; max_width: numb
   return [`main.ts: copied ${name} (${facts}), but the gate refuses it (${found.length === 1 ? "1 reason" : `${found.length} reasons`}):`, ...found.map((line) => `  ${line}`)];
 }
 
-/** A PNG's or a JPEG's width and height in pixels from its first bytes, or null when they are neither. */
 function pictureSize(head: Buffer): { width: number; height: number } | null {
+  // PNG: IHDR at bytes 16-24.
   if (head.length >= 24 && head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) {
     return { width: head.readUInt32BE(16), height: head.readUInt32BE(20) };
   }
-  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) {
+  // JPEG: scan segments for a SOF marker (0xC0-0xCF except 0xC4, 0xC8, 0xCC).
+  if (head.length >= 2 && head[0] === 0xff && head[1] === 0xd8) {
     let i = 2;
     while (i + 9 < head.length) {
       if (head[i] !== 0xff) { i += 1; continue; }
       const marker = head[i + 1];
+      if (marker === 0xd9 || marker === 0xda) break;
+      const len = head.readUInt16BE(i + 2);
       if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
         return { height: head.readUInt16BE(i + 5), width: head.readUInt16BE(i + 7) };
       }
-      i += 2 + head.readUInt16BE(i + 2);
+      i += 2 + len;
     }
   }
   return null;
